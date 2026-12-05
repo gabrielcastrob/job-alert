@@ -1,10 +1,14 @@
-"""Buscador de empleo con alertas.
+"""Buscador de empleo (mercado chileno) con alertas.
 
-Consulta fuentes de ofertas, filtra según config.yaml, avisa por Telegram y/o
-correo solo de las ofertas nuevas, y genera docs/index.html para revisarlas.
+Fuentes: API de Jooble, alertas por correo (LinkedIn, Computrabajo, Indeed,
+Laborum...) leídas por IMAP, páginas web públicas y feeds RSS. Filtra según
+config.yaml, avisa por Telegram y/o correo solo de las ofertas nuevas, y genera
+docs/index.html para revisarlas.
 """
 import datetime as dt
+import email
 import html
+import imaplib
 import json
 import os
 import re
@@ -12,6 +16,7 @@ import smtplib
 import ssl
 from email.message import EmailMessage
 from pathlib import Path
+from urllib.parse import urljoin
 
 import feedparser
 import requests
@@ -44,62 +49,132 @@ def make_job(source, uid, title, company, location, url, description, date=""):
 
 
 # ---------- fuentes ----------
-def fetch_adzuna(cfg):
-    app_id, app_key = os.getenv("ADZUNA_APP_ID"), os.getenv("ADZUNA_APP_KEY")
-    if not (app_id and app_key):
-        print("Adzuna: sin credenciales, se omite")
+LINK_RE = re.compile(r'<a\b[^>]*?href=["\']([^"\']+)["\'][^>]*>(.*?)</a>', re.I | re.S)
+GENERIC_TEXTS = {
+    "ver empleo", "ver oferta", "ver más", "ver mas", "ver todos", "view job",
+    "view jobs", "apply", "postular", "postula", "ver empleos", "see all jobs",
+    "ver todos los empleos", "ver detalles", "más información", "unsubscribe",
+}
+MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+
+def fetch_jooble(cfg):
+    key = os.getenv("JOOBLE_API_KEY")
+    if not key:
+        print("Jooble: sin JOOBLE_API_KEY, se omite")
         return []
     jobs = []
-    for country in cfg.get("adzuna_countries", ["nl"]):
+    for loc in cfg.get("jooble_locations", ["Chile"]):
         for q in cfg["queries"]:
             try:
-                r = requests.get(
-                    f"https://api.adzuna.com/v1/api/jobs/{country}/search/1",
-                    params={
-                        "app_id": app_id,
-                        "app_key": app_key,
-                        "what": q,
-                        "results_per_page": 50,
-                        "max_days_old": cfg.get("max_days_old", 14),
-                        "sort_by": "date",
-                    },
-                    headers=HEADERS,
-                    timeout=30,
+                r = requests.post(
+                    f"https://jooble.org/api/{key}",
+                    json={"keywords": q, "location": loc, "page": "1"},
+                    headers=HEADERS, timeout=30,
                 )
                 r.raise_for_status()
-                for it in r.json().get("results", []):
+                for it in r.json().get("jobs", []):
                     jobs.append(make_job(
-                        "adzuna", it["id"], it.get("title", ""),
-                        it.get("company", {}).get("display_name", ""),
-                        it.get("location", {}).get("display_name", ""),
-                        it.get("redirect_url", ""), it.get("description", ""),
-                        it.get("created", "")[:10],
+                        "jooble", it.get("id") or it.get("link"), it.get("title", ""),
+                        it.get("company", ""), it.get("location", ""),
+                        it.get("link", ""), it.get("snippet", ""),
+                        (it.get("updated") or "")[:10],
                     ))
             except Exception as e:  # una fuente caída no debe tumbar todo
-                print(f"Adzuna {country}/{q}: {e}")
+                print(f"Jooble {loc}/{q}: {e}")
     return jobs
 
 
-def fetch_remoteok(cfg):
-    if not cfg.get("remoteok", True):
-        return []
+def _html_body(msg):
+    for part in msg.walk():
+        if part.get_content_type() == "text/html":
+            payload = part.get_payload(decode=True) or b""
+            return payload.decode(part.get_content_charset() or "utf-8", errors="replace")
+    return ""
+
+
+def parse_alert_email(msg, sender, patterns):
+    """Extrae ofertas (título + link) de un correo de alerta de empleo."""
+    jobs, seen = [], set()
+    label = sender.split("@")[-1].split(".")[0]
+    date = ""
     try:
-        r = requests.get("https://remoteok.com/api", headers=HEADERS, timeout=30)
-        r.raise_for_status()
-        jobs = []
-        for it in r.json():
-            if not isinstance(it, dict) or "position" not in it:
-                continue
-            jobs.append(make_job(
-                "remoteok", it.get("id"), it["position"], it.get("company", ""),
-                it.get("location") or "Remote", it.get("url", ""),
-                it.get("description", "") + " " + " ".join(it.get("tags", [])),
-                (it.get("date") or "")[:10],
-            ))
-        return jobs
-    except Exception as e:
-        print(f"RemoteOK: {e}")
+        date = email.utils.parsedate_to_datetime(msg["Date"]).strftime("%Y-%m-%d")
+    except Exception:
+        pass
+    for href, inner in LINK_RE.findall(_html_body(msg)):
+        href = html.unescape(href)
+        if not any(p in href.lower() for p in patterns):
+            continue
+        text = clean(inner)
+        if len(text) < 6 or text.lower() in GENERIC_TEXTS:
+            continue
+        m = re.search(r"/jobs/view/(?:[^/?]*-)?(\d{6,})", href)
+        if m and "linkedin" in href.lower():
+            uid, url = m.group(1), f"https://www.linkedin.com/jobs/view/{m.group(1)}"
+        else:
+            url = href
+            uid = href.split("?")[0]
+        if uid in seen:
+            continue
+        seen.add(uid)
+        job = make_job(f"mail-{label}", uid, text, "", "", url, "", date)
+        job["trusted"] = True  # la alerta ya viene filtrada por tu búsqueda
+        jobs.append(job)
+    return jobs
+
+
+def fetch_email_alerts(cfg):
+    ec = cfg.get("email_alerts") or {}
+    if not ec.get("enabled"):
         return []
+    user = os.getenv("IMAP_USER") or os.getenv("SMTP_USER")
+    pwd = os.getenv("IMAP_PASSWORD") or os.getenv("SMTP_PASSWORD")
+    if not (user and pwd):
+        print("Alertas por correo: sin credenciales IMAP, se omite")
+        return []
+    patterns = [p.lower() for p in ec.get("link_patterns", [])]
+    d = dt.date.today() - dt.timedelta(days=ec.get("days_back", 7))
+    since = f"{d.day:02d}-{MONTHS[d.month - 1]}-{d.year}"
+    jobs = []
+    try:
+        box = imaplib.IMAP4_SSL(os.getenv("IMAP_HOST", "imap.gmail.com"))
+        box.login(user, pwd)
+        box.select("INBOX", readonly=True)  # no marca nada como leído
+        for sender in ec.get("senders", []):
+            _, data = box.search(None, "SINCE", since, "FROM", f'"{sender}"')
+            for num in data[0].split():
+                _, raw = box.fetch(num, "(BODY.PEEK[])")
+                msg = email.message_from_bytes(raw[0][1])
+                found = parse_alert_email(msg, sender, patterns)
+                jobs += found
+            print(f"Correo {sender}: {len(data[0].split())} mensajes")
+        box.logout()
+    except Exception as e:
+        print(f"Alertas por correo: {e}")
+    return jobs
+
+
+def fetch_html_pages(cfg):
+    """Lector genérico: toma los enlaces de páginas públicas de convocatorias."""
+    jobs = []
+    for page in cfg.get("html_pages", []) or []:
+        name, url = page.get("name", "web"), page["url"]
+        try:
+            r = requests.get(url, headers=HEADERS, timeout=30)
+            r.raise_for_status()
+            seen = set()
+            for href, inner in LINK_RE.findall(r.text):
+                text = clean(inner)
+                link = urljoin(url, html.unescape(href))
+                if len(text) < 15 or link in seen or link.startswith(("javascript", "mailto")):
+                    continue
+                seen.add(link)
+                jobs.append(make_job(name, link, text, name, "", link, ""))
+            print(f"Página {name}: {len(seen)} enlaces")
+        except Exception as e:
+            print(f"Página {name}: {e}")
+    return jobs
 
 
 def fetch_rss(cfg):
@@ -123,15 +198,10 @@ def matches(job, cfg):
     text = f"{job['title']} {job['company']} {job['location']} {job['description']}".lower()
     if any(w.lower() in text for w in cfg.get("exclude", [])):
         return False
+    if job.get("trusted"):
+        return True
     include = cfg.get("include", [])
-    if include and not any(w.lower() in text for w in include):
-        return False
-    locs = cfg.get("locations", [])
-    if locs and job["source"] != "remoteok":
-        loc_text = f"{job['location']} {job['title']}".lower()
-        if not any(l.lower() in loc_text for l in locs):
-            return False
-    return True
+    return not include or any(w.lower() in text for w in include)
 
 
 # ---------- alertas ----------
@@ -212,7 +282,8 @@ def main():
     first_run = not STATE.exists()
     seen = set(state["seen"])
 
-    found = fetch_adzuna(cfg) + fetch_remoteok(cfg) + fetch_rss(cfg)
+    found = (fetch_jooble(cfg) + fetch_email_alerts(cfg)
+             + fetch_html_pages(cfg) + fetch_rss(cfg))
     print(f"Descargadas: {len(found)}")
     matched = [j for j in found if matches(j, cfg)]
     new = []

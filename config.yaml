@@ -1,53 +1,91 @@
 # Edita este archivo para cambiar qué buscas. No necesitas tocar el código.
+# Enfocado en el mercado laboral chileno.
 
-# Textos que se envían a Adzuna como búsqueda (uno por línea)
+# Búsquedas que se envían a Jooble (una por línea)
 queries:
-  - remote sensing
-  - GIS
-  - geospatial
-  - geo-information
-  - earth observation
-  - machine learning geospatial
+  - teledetección
+  - sistemas de información geográfica
+  - SIG
+  - geoespacial
+  - análisis espacial
+  - percepción remota
+  - monitoreo forestal
+  - cartografía
+  - geógrafo
+  - ciencia de datos geoespacial
+  - remote sensing GIS
 
-# La oferta debe contener AL MENOS UNA de estas palabras (título, empresa o descripción)
+# Ubicaciones para Jooble (Chile completo, o ciudades/regiones puntuales)
+jooble_locations:
+  - Chile
+
+# Una oferta de Jooble / página web / RSS debe contener AL MENOS UNA de estas palabras
 include:
-  - remote sensing
+  - teledetección
+  - percepción remota
+  - sistemas de información geográfica
+  - SIG
   - GIS
-  - geospatial
-  - geo-information
-  - earth observation
+  - geoespacial
+  - geoinformación
+  - análisis espacial
+  - cartografía
+  - geógrafo
+  - geografía
   - LiDAR
-  - spatial data
-  - geomatics
+  - UAV
+  - dron
+  - monitoreo forestal
+  - recursos naturales
+  - remote sensing
+  - ordenamiento territorial
+  - incendios forestales
 
 # Si contiene cualquiera de estas, se descarta
 exclude:
-  - senior manager
-  - sales
-  - sales representative
+  - vendedor
+  - ventas
+  - telemarketing
+  - call center
+  - chofer
+  - guardia
 
-# Filtro de ubicación (se ignora para RemoteOK). Vacío = sin filtro.
-locations:
-  - Netherlands
-  - Nederland
-  - Utrecht
-  - Amsterdam
-  - Wageningen
-  - Rotterdam
-  - Den Haag
-  - Delft
-  - Eindhoven
-  - Remote
+# ---------------------------------------------------------------------------
+# LinkedIn, Computrabajo, Indeed, Laborum, Trabajando...
+# No se hace scraping (los términos de LinkedIn lo prohíben y se rompe).
+# En su lugar: crea alertas de empleo en cada portal (con tu correo de Gmail)
+# y este script lee esos correos y te avisa. Las alertas ya vienen filtradas.
+# ---------------------------------------------------------------------------
+email_alerts:
+  enabled: true
+  days_back: 7
+  senders:            # dominios de los remitentes (coincidencia parcial en el "De:")
+    - linkedin.com
+    - computrabajo.com
+    - indeed.com
+    - laborum.cl
+    - trabajando.com
+  link_patterns:      # un enlace cuenta como oferta si contiene alguno de estos textos
+    - linkedin.com/comm/jobs/view
+    - linkedin.com/jobs/view
+    - computrabajo.com
+    - indeed.com/rc/clk
+    - indeed.com/viewjob
+    - indeed.com/pagead
+    - laborum.cl
+    - trabajando.com
 
-# Países de Adzuna: nl, de, gb, fr, es, it, be, at, ch, pl ... (chile no está disponible)
-adzuna_countries:
-  - nl
+# ---------------------------------------------------------------------------
+# Páginas públicas de convocatorias (lector genérico de enlaces).
+# Se filtran con la lista "include". Revisa el log de la primera ejecución para
+# ver cuántos enlaces encontró; si una página carga con JavaScript, no servirá.
+# ---------------------------------------------------------------------------
+html_pages:
+  - name: empleospublicos
+    url: https://www.empleospublicos.cl/pub/convocatorias/convocatorias.aspx
+  # - name: trabajaenelestado
+  #   url: https://www.trabajaenelestado.cl/
+  # Agrega aquí páginas de concursos de universidades, ANID, INIA, CONAF, etc.
 
-# Solo ofertas publicadas en los últimos N días
-max_days_old: 14
-
-# Fuente de trabajos remotos
-remoteok: true
-
-# Feeds RSS opcionales de portales (pega las URLs aquí)
+# Feeds RSS opcionales (pega las URLs aquí)
 rss_feeds: []
