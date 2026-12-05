@@ -1,0 +1,53 @@
+# Edita este archivo para cambiar qué buscas. No necesitas tocar el código.
+
+# Textos que se envían a Adzuna como búsqueda (uno por línea)
+queries:
+  - remote sensing
+  - GIS
+  - geospatial
+  - geo-information
+  - earth observation
+  - machine learning geospatial
+
+# La oferta debe contener AL MENOS UNA de estas palabras (título, empresa o descripción)
+include:
+  - remote sensing
+  - GIS
+  - geospatial
+  - geo-information
+  - earth observation
+  - LiDAR
+  - spatial data
+  - geomatics
+
+# Si contiene cualquiera de estas, se descarta
+exclude:
+  - senior manager
+  - sales
+  - sales representative
+
+# Filtro de ubicación (se ignora para RemoteOK). Vacío = sin filtro.
+locations:
+  - Netherlands
+  - Nederland
+  - Utrecht
+  - Amsterdam
+  - Wageningen
+  - Rotterdam
+  - Den Haag
+  - Delft
+  - Eindhoven
+  - Remote
+
+# Países de Adzuna: nl, de, gb, fr, es, it, be, at, ch, pl ... (chile no está disponible)
+adzuna_countries:
+  - nl
+
+# Solo ofertas publicadas en los últimos N días
+max_days_old: 14
+
+# Fuente de trabajos remotos
+remoteok: true
+
+# Feeds RSS opcionales de portales (pega las URLs aquí)
+rss_feeds: []
