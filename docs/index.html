@@ -1,0 +1,14 @@
+<!doctype html><html lang="es"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mis ofertas</title><link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#1f6feb">
+<style>body{font-family:system-ui,sans-serif;max-width:760px;margin:0 auto;padding:12px;background:#fafafa;color:#222}
+input{width:100%;padding:10px;font-size:16px;margin:8px 0;box-sizing:border-box}
+article{background:#fff;border:1px solid #ddd;border-radius:8px;padding:10px 14px;margin:10px 0}
+h3{margin:4px 0}.m{color:#666;font-size:13px}a{color:#1f6feb;text-decoration:none}</style></head><body>
+<h2>Ofertas (0)</h2><p class="m">Actualizado: 2026-12-06 07:28 UTC</p>
+<input id="q" placeholder="Filtrar…" oninput="f()">
+
+<script>function f(){const v=document.getElementById('q').value.toLowerCase();
+document.querySelectorAll('article').forEach(a=>a.style.display=a.dataset.t.includes(v)?'':'none')}</script>
+</body></html>
